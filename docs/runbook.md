@@ -59,8 +59,8 @@ Units: `landible-book-events`, `landible-book-digest`, `landible-mam-health`,
 
 ## Audiobookshelf (ABS)
 
-- **URL:** `https://<books-host>` (LAN or home VPN), direct `http://<container-ip>:13378`
-- **Image:** `ghcr.io/advplyr/audiobookshelf`, pinned in `compose/docker-compose.yml`
+- **URL:** `https://<books-host>` (reachable from anywhere if you serve it outside the LAN, see below), direct `http://<container-ip>:13378`
+- **Image:** `ghcr.io/advplyr/audiobookshelf`, pinned in `compose/docker-compose.yml`. Once ABS is internet-facing, a bump can be a security fix: watch [ABS releases](https://github.com/advplyr/audiobookshelf/releases).
 - **Runs as:** `${PUID}:${PGID}`
 - **Volumes:**
   | Container | Host | What |
@@ -96,6 +96,51 @@ Then in the web UI:
 The compose binds use `create_host_path: false`: if a dir is missing, the
 deploy fails with "bind source path does not exist" instead of starting a
 container that can't write. Run the `mkdir`/`chown` and redeploy.
+
+### Serving outside the LAN
+
+Only ABS goes public, behind its own login. Chaptarr, qBittorrent, Prowlarr and
+the MCP server must never get a public proxy host. An SSO gate in front
+(Cloudflare Access and the like) doesn't work here: the phone apps can't get
+through its login page.
+
+**Pin the client IP at the proxy. Without this, the login rate limit does
+nothing.** ABS rate-limits logins per client IP (40 per 10 min, env
+`RATE_LIMIT_AUTH_MAX` / `RATE_LIMIT_AUTH_WINDOW`), and it takes the IP from the
+first header it trusts, **`X-Client-IP` first**, before `X-Forwarded-For`. Most
+reverse proxies pass a client-sent `X-Client-IP` straight through, so a client
+that sends a new value with every request gets unlimited password guesses.
+Overwrite it with the real peer:
+
+```nginx
+proxy_set_header X-Client-IP $remote_addr;
+```
+
+This has to go in the `location` that proxies to ABS. nginx ignores a
+server-level `proxy_set_header` in any location that sets headers of its own.
+In Nginx Proxy Manager, that means putting a whole `location / { ... }` in the
+host's Advanced tab (NPM then skips the one it would generate). Copy the
+websocket and HSTS lines and `include conf.d/include/proxy.conf;` into it, since
+the UI toggles no longer apply to that host.
+
+Test it. Send 41 bad logins with a different `X-Client-IP` each; the 41st must
+come back **429**:
+
+```bash
+for i in $(seq 1 41); do
+  curl -s -o /dev/null -w '%{http_code} ' https://<books-host>/login \
+    -H 'Content-Type: application/json' -H "X-Client-IP: 10.98.0.$i" \
+    -d '{"username":"ratelimit-probe","password":"nope"}'
+done; echo
+```
+
+This also locks your own IP out of logging in for 10 minutes. The limiter keeps
+its counts in memory, so `docker restart audiobookshelf` clears it.
+
+**Users:** a separate ABS user per person, Account Type **User** (never Admin).
+Turn **Can Download** on so they can listen offline. Leave Update, Delete and
+Upload off. Set explicit content per person. The root password must be strong
+and unique: there's no 2FA with local auth.
 
 ### Ebooks library + Send to Kindle
 
@@ -775,7 +820,9 @@ usually full). SoundLeaf is free for everything needed (offline downloads,
 CarPlay); the optional one-time purchase is only themes.
 
 1. App Store → install **SoundLeaf**.
-2. Server `https://<books-host>`. Off home Wi-Fi, turn the home VPN on first.
+2. Server `https://<books-host>`. Works off home Wi-Fi once ABS is served
+   outside the LAN (see [Serving outside the LAN](#serving-outside-the-lan));
+   otherwise turn the home VPN on first.
 3. Sign in with your own ABS user.
 4. Open a book → tap the download icon.
 
