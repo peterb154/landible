@@ -826,7 +826,8 @@ CarPlay); the optional one-time purchase is only themes.
 3. Sign in with your own ABS user.
 4. Open a book → tap the download icon.
 
-Verified: login over the VPN, download, playback of the downloaded book. Not
+Verified: login over the VPN, download, playback of the downloaded book;
+login and streaming over cellular with ABS served outside the LAN. Not
 yet verified (SoundLeaf advertises them): airplane-mode playback and chapter
 skip, CarPlay, progress sync back to the server.
 
