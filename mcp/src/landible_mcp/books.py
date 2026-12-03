@@ -1778,7 +1778,8 @@ async def _abs_item_at(item_path: str) -> dict | None:
 
 async def _abs_search(title: str, fmt: str | None = None) -> list[dict]:
     """ABS books matching `title`, slimmed. The library truth (Libation + MAM)."""
-    return [_slim_abs_item(i) for i in await _abs_search_items(title, fmt)]
+    # Main title only: Audiobookshelf finds nothing for a subtitle the file's tags lack.
+    return [_slim_abs_item(i) for i in await _abs_search_items(_main_title(title).strip() or title, fmt)]
 
 
 def _meta_tags(item: dict) -> dict:

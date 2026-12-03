@@ -3193,3 +3193,21 @@ def test_layout_reads_chaptarr_and_the_torrent(fake):
 
 def test_a_layout_problem_is_in_the_summary():
     assert "split" in books.summarize({"state": "imported", "content": "ok", "layout_problem": "its files are split"}, None)
+
+
+def test_a_subtitle_does_not_hide_a_book_already_in_the_library(fake):
+    """Live: ABS returned nothing for the full title and the book for the main one."""
+    queries = []
+    book = {"libraryItem": {"media": {"metadata": {"title": "With The Old Breed", "authorName": "E.B. Sledge"}}}}
+
+    def handler(request):
+        if request.url.path == "/api/libraries":
+            return httpx.Response(200, json={"libraries": [{"id": "lib1", "name": "Audiobooks", "mediaType": "book"}]})
+        queries.append(request.url.params["q"])
+        return httpx.Response(200, json={"book": [book] if queries[-1] == "With the Old Breed" else []})
+
+    books._abs = httpx.AsyncClient(base_url="http://fake", transport=httpx.MockTransport(handler))   # `fake` restores it
+    title = "With the Old Breed: At Peleliu and Okinawa"
+    found = asyncio.run(books._abs_search(title, "audiobook"))
+    assert queries == ["With the Old Breed"]
+    assert books.in_abs(title, "Eugene B. Sledge", found)
