@@ -112,6 +112,17 @@ def conditions(torrents: list, transfer: dict, prefs: dict, known: dict) -> dict
     return out
 
 
+# Over 6 h, not IndexerSearchCheck: a single MAM 503 trips that one.
+INDEXER_CHECK = "IndexerLongTermStatusCheck"
+
+
+def indexer_condition(health: list) -> dict:
+    if any(h.get("source") == INDEXER_CHECK for h in health):
+        return {"indexer": {"title": "Book search", "message":
+                "MAM searches have been failing for 6 h+: Prowlarr probably needs a new mam_id"}}
+    return {}
+
+
 def snapshot(torrents: list) -> dict:
     return {
         t["hash"]: {
@@ -126,7 +137,8 @@ def event(cond: dict) -> dict:
     return {"event": "mam_health", "title": cond["title"], "source": "mam", "message": cond["message"]}
 
 
-def run(fetched: tuple | None, error: str | None, state: dict | None, post) -> tuple[dict, bool]:
+def run(fetched: tuple | None, error: str | None, state: dict | None, post,
+        health: list | None = None) -> tuple[dict, bool]:
     """Push each newly active condition once; return (new state, all posted?).
 
     `fetched` is (torrents, transfer, prefs), or None with `error` set when qBt
@@ -146,9 +158,13 @@ def run(fetched: tuple | None, error: str | None, state: dict | None, post) -> t
         active = conditions(torrents, transfer, prefs, state["torrents"])
         judged = set(alerts) | set(active)
         new_torrents = snapshot(torrents)
+    judged.discard("indexer")
+    if health is not None:   # unread: keep the alert as it was
+        active = {**active, **indexer_condition(health)}
+        judged.add("indexer")
     for key in judged - set(active):   # cleared: re-arm
-        alerts.pop(key, None)
-        print(f"[mam-health] cleared: {key}")
+        if alerts.pop(key, None):
+            print(f"[mam-health] cleared: {key}")
     ok = True
     removed_posted = set()
     try:
@@ -239,6 +255,12 @@ def _post_event(shim_url: str, secret: str, ev: dict) -> None:
         )
 
 
+def fetch_chaptarr_health(url: str, key: str) -> list:
+    req = urllib.request.Request(f"{url}/api/v1/health", headers={"X-Api-Key": key})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read())
+
+
 def main() -> None:
     qbt_url = os.environ.get("QBT_MAM_URL", "http://localhost:8081").rstrip("/")
     shim_url = os.environ.get("DEPLOY_HEALTH_URL", "http://localhost:8090").rstrip("/")
@@ -248,7 +270,13 @@ def main() -> None:
         fetched = fetch_qbt(qbt_url, os.environ.get("QBT_MAM_USER", "admin"), os.environ["QBT_MAM_PASSWORD"])
     except (OSError, RuntimeError, ValueError) as e:   # ValueError: a non-JSON body
         error = str(e) or type(e).__name__
-    state, ok = run(fetched, error, _load_state(), lambda ev: _post_event(shim_url, secret, ev))
+    health = None
+    try:
+        health = fetch_chaptarr_health(os.environ.get("CHAPTARR_URL", "http://localhost:8789").rstrip("/"),
+                                       os.environ.get("CHAPTARR_API_KEY", ""))
+    except (OSError, ValueError) as e:
+        print(f"[mam-health] Chaptarr health unread: {e}")
+    state, ok = run(fetched, error, _load_state(), lambda ev: _post_event(shim_url, secret, ev), health)
     _save_state(state)
     if not ok:   # fail the unit so a stuck push (bad secret, shim down) shows in systemctl --failed
         raise SystemExit(1)

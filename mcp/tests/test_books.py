@@ -53,10 +53,13 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setattr(books, "MAM_STATS_FILE", str(tmp_path / "mam-stats.json"))
 
     def install(client, routes):
+        if client == "_chaptarr" and routes:
+            routes = {("GET", "/api/v1/health"): [], **routes}   # indexer fine
         api = FakeApi(routes)
         monkeypatch.setattr(books, client, httpx.AsyncClient(base_url="http://fake", transport=httpx.MockTransport(api.handler)))
         return api
 
+    monkeypatch.setattr(books, "INDEXER_HEALTH_WAIT_S", 0)
     # Any backend a test doesn't set up refuses every call.
     for client in ("_chaptarr", "_abs", "_qbt_mam"):
         install(client, {})
@@ -3109,3 +3112,56 @@ def test_a_handed_in_import_then_settles_like_any_other(fake):
 def test_retracting_a_handed_in_book_does_not_blame_an_aged_out_grab():
     assert "handed in" in books.not_blocklisted({"hand_added": True})
     assert "aged out" in books.not_blocklisted({})
+
+
+# ---- VIP and a dead indexer ----
+
+# A live /api/v1/health while Prowlarr's MAM session was rejected (wikiUrl dropped).
+RSS_OFF = {"source": "IndexerRssCheck", "type": "error",
+           "message": "No indexers available with RSS sync enabled, Chaptarr will not grab new releases automatically"}
+SEARCH_DOWN = {"source": "IndexerSearchCheck", "type": "warning",
+               "message": "All search-capable indexers are temporarily unavailable due to recent indexer errors"}
+
+
+def _empty_search(fake, health):
+    _qbt(fake, [])
+    _abs(fake)
+    fake("_chaptarr", {
+        ("GET", "/api/v1/book/lookup"): [_hail_mary_hit()],
+        ("GET", "/api/v1/author"): [],
+        ("POST", "/api/v1/book"): {"id": 900},
+        ("GET", "/api/v1/release"): {"releases": [], "hiddenReleases": []},
+        ("GET", "/api/v1/health"): health,
+    })
+    return asyncio.run(books.request("Project Hail Mary", "gr:79106958"))
+
+
+def test_an_empty_search_with_the_indexer_down_is_search_failed(fake):
+    result = _empty_search(fake, [RSS_OFF, SEARCH_DOWN])
+    assert result["status"] == "search_failed" and SEARCH_DOWN["message"] in result["message"]
+    assert "didn't run" in ledger.load(books.BOOK_LEDGER)["900"]["reason"]
+
+
+def test_an_empty_search_with_a_healthy_indexer_is_none_found(fake):
+    assert _empty_search(fake, [RSS_OFF])["status"] == "none_found"
+
+
+@pytest.mark.parametrize("classname,until,vip", [
+    ("VIP", "2026-12-31 01:59:43", True),
+    ("VIP", "2026-12-01 00:00:00", False),
+    ("VIP", "0000-00-00 00:00:00", False),
+    ("VIP", None, False),
+    ("Power User", "2026-12-31 01:59:43", False),
+])
+def test_account_is_vip(classname, until, vip):
+    now = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    assert books.account_is_vip({"classname": classname, "vip_until": until}, now) is vip
+
+
+def test_vip_releases_open_up_only_while_the_account_is_vip(fake):
+    vip = {"approved": True, "downloadAllowed": True, "title": "Book [ENG / M4B] [VIP]"}
+    assert books.pick_release([vip]) == (None, "vip_only")
+    _stats_file(classname="VIP", vip_until="2999-01-01 00:00:00")
+    assert books.pick_release([vip]) == (vip, "ok")
+    _stats_file(classname="VIP", vip_until="2020-01-01 00:00:00")
+    assert books.pick_release([vip]) == (None, "vip_only")

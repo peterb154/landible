@@ -159,3 +159,13 @@ def test_a_real_delivery_and_an_older_shim_are_both_fine(monkeypatch):
     _post_with(monkeypatch, mh, '{"status":"relayed","targets":1,"deliveries":[{"ok":true}]}')
     _post_with(monkeypatch, mh, "")            # older shim: empty body
     _post_with(monkeypatch, mh, '{"status":"ok"}')   # older shim: no `targets`
+
+
+def test_indexer_outage_alerts_once_is_kept_when_unread_and_clears():
+    post, down = _Poster(), [{"source": mh.INDEXER_CHECK}]
+    state, _ = mh.run(([], TRANSFER, PREFS), None, None, post, down)
+    state, _ = mh.run(([], TRANSFER, PREFS), None, state, post, down)
+    state, _ = mh.run(([], TRANSFER, PREFS), None, state, post, None)
+    assert len(post.sent) == 1 and "indexer" in state["alerts"]
+    state, _ = mh.run(([], TRANSFER, PREFS), None, state, post, [{"source": "IndexerRssCheck"}])
+    assert state["alerts"] == {}

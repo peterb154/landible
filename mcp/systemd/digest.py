@@ -68,7 +68,7 @@ def mam_line(torrents: list | None, stats: dict | None, unsatisfied_count) -> st
     else:
         seeding = sum(1 for t in torrents if (t.get("progress") or 0) >= 1)
         local = f"{seeding} seeding, guard {unsatisfied_count(torrents)}/{MAM_UNSATISFIED_CAP}"
-    if stats:
+    if stats and stats.get("unsat_count") is not None:   # None: MAM didn't send it
         local += f" (MAM: {stats.get('unsat_count')}/{stats.get('unsat_limit')} unsatisfied)"
     return f"MAM: {local}"
 

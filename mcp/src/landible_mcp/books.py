@@ -110,6 +110,7 @@ MAM_JOINED = os.environ.get("MAM_JOINED", "")
 POWER_USER_DAYS, POWER_USER_GIB, POWER_USER_RATIO = 28, 25, 2.0
 VIP_POINTS = 5000
 _BELOW_POWER_USER = {"mouse", "user"}
+_VIP_CLASSES = {"vip", "elite vip"}
 GIB = 1024 ** 3
 
 # This query is already per-book (`bookId=`), so the page only has to cover ONE
@@ -175,8 +176,26 @@ def unsatisfied_count(torrents: list[dict]) -> int:
     )
 
 
+def account_is_vip(stats: dict | None, now: datetime) -> bool:
+    """VIP class, and not past `vip_until` (MAM sends "YYYY-MM-DD HH:MM:SS", UTC).
+
+    No freshness check: `vip_until` bounds how long stale stats can say yes.
+    Without a readable `vip_until` the answer is no.
+    """
+    if ((stats or {}).get("classname") or "").lower() not in _VIP_CLASSES:
+        return False
+    try:
+        until = datetime.fromisoformat(stats.get("vip_until")).replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return False
+    return now < until
+
+
 def _is_vip(release: dict) -> bool:
-    return "[VIP]" in (release.get("title") or "")
+    """A [VIP] release this account can't take. MAM 406s those below VIP rank."""
+    if "[VIP]" not in (release.get("title") or ""):
+        return False
+    return not account_is_vip((load_mam_stats() or {}).get("stats"), datetime.now(timezone.utc))
 
 
 def _grabbable(r: dict) -> bool:
@@ -1535,6 +1554,22 @@ async def _chaptarr_call(method: str, path: str, **kwargs: Any) -> Any:
     return r.json() if r.content else None
 
 
+# Chaptarr has no /indexerstatus. NOT IndexerRssCheck: RSS is off by design.
+_INDEXER_DOWN = {"IndexerSearchCheck", "IndexerLongTermStatusCheck"}
+# Chaptarr re-runs the check a few seconds after an indexer fails.
+INDEXER_HEALTH_WAIT_S = 6.0
+
+
+async def indexer_problem() -> str | None:
+    """Why an empty search can't be trusted, or None if the indexer looks fine."""
+    await asyncio.sleep(INDEXER_HEALTH_WAIT_S)
+    try:
+        health = await _chaptarr_call("GET", "/api/v1/health") or []
+    except httpx.HTTPError:
+        return "Chaptarr's health check could not be read"
+    return next((h.get("message") for h in health if h.get("source") in _INDEXER_DOWN), None)
+
+
 async def _qbt_login() -> None:
     r = await _qbt_mam.post(
         "/api/v2/auth/login",
@@ -1636,7 +1671,7 @@ def class_progress(stats: dict, now: datetime) -> dict:
     }
     vip = {
         # classname only: vip_until's non-VIP value isn't known yet (could be a placeholder)
-        "reached": (stats.get("classname") or "").lower() in ("vip", "elite vip"),
+        "reached": (stats.get("classname") or "").lower() in _VIP_CLASSES,
         "needs_power_user_first": not is_pu,
         "points": points, "points_needed": VIP_POINTS, "points_short": max(0, VIP_POINTS - points),
     }
@@ -1870,6 +1905,7 @@ def _record(book_id: str, fields: dict) -> None:
 
 _NO_GRAB = {
     "none_found": "MAM has no approved release for it",
+    "search_failed": "the MAM search didn't run: Chaptarr has its indexer marked unavailable",
     "vip_only": "only VIP copies exist on MAM, and the account can't download VIP torrents yet",
     # NOT "the only releases on MAM": for The Grapes of Wrath MAM has seven
     # unabridged copies, every one of them [VIP]. Saying MAM had nothing but
@@ -2045,6 +2081,16 @@ async def _request(title: str, foreign_book_id: str, release_title: str | None =
     releases = (found.get("releases") or []) + [
         {**r, "approved": False} for r in found.get("hiddenReleases") or []
     ]
+    if not releases and (problem := await indexer_problem()):
+        _record(book_id, {"reason": _NO_GRAB["search_failed"]})
+        return {
+            "success": False, "status": "search_failed", "book_id": int(book_id), "releases": [],
+            "message": (
+                f"The MAM search for {name} failed, so nothing is known about what MAM has: {problem}. "
+                "Usually Prowlarr's MAM session has expired and needs a new mam_id, entered in "
+                "Prowlarr by the user. Then test the indexer in Prowlarr and Chaptarr and ask again."
+            ),
+        }
     # Chaptarr can't tell apart the records sharing this title within the author,
     # so it rejects every release of a crowded bibliography. Where our own
     # matcher is sure, that rejection doesn't stand.

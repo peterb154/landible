@@ -241,28 +241,12 @@ def main():
     )
     print("indexer:", upsert(ck, "/indexer", "MAM (via Prowlarr)", ix))
 
-    # MAM refuses [VIP] torrents below VIP rank ("Download Rank Blocked", HTTP 406
-    # via Prowlarr), so never pick them. Drop this if the account becomes VIP.
-    if not any(
-        "[VIP]" in (p.get("ignored") or [])
-        for p in call(CHAPTARR, ck, "GET", "/releaseprofile")
-    ):
-        call(
-            CHAPTARR,
-            ck,
-            "POST",
-            "/releaseprofile",
-            {
-                "enabled": True,
-                "required": [],
-                "ignored": ["[VIP]"],
-                "indexerId": 0,
-                "tags": [],
-            },
-        )
-        print("release profile: created (ignore [VIP])")
-    else:
-        print("release profile: exists (ignore [VIP])")
+    # The MCP decides on [VIP] from the account's current class, so Chaptarr must
+    # not filter it. Disables the profile earlier versions of this script made.
+    for p in call(CHAPTARR, ck, "GET", "/releaseprofile"):
+        if p.get("ignored") == ["[VIP]"] and p.get("enabled"):
+            call(CHAPTARR, ck, "PUT", f"/releaseprofile/{p['id']}", {**p, "enabled": False})
+            print("release profile: disabled (ignore [VIP])")
 
 
 if __name__ == "__main__":

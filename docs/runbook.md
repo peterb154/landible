@@ -362,7 +362,7 @@ Readarr fork, picked over LazyLibrarian because LazyLibrarian can't hardlink.
   root; download client `qbittorrent-mam` (category `audiobooks`, **imported
   category empty**: a post-import category change can make qBt move files and
   stop seeding); indexer = Prowlarr's MAM as **Torznab** with categories
-  `[3030, 7020]`; a release profile ignoring `[VIP]`; `autoRedownloadFailed`
+  `[3030, 7020]`; no `[VIP]` release profile (the MCP decides); `autoRedownloadFailed`
   off. The client has **`removeCompletedDownloads` and
   `removeFailedDownloads` false** (both default true): Chaptarr must never
   remove a MAM torrent or its data.
@@ -377,8 +377,9 @@ Using it (the MCP tools make the same calls):
 - **Grab explicitly:** `GET /api/v1/release?bookId=` → `POST /api/v1/release
   {guid, indexerId, bookId}`. The automatic search on add didn't grab in testing.
 - **VIP torrents:** MAM blocks `[VIP]` releases below VIP rank ("Download Rank
-  Blocked", which Prowlarr logs as HTTP 406). The release profile ignores
-  `[VIP]`; remove it if the account ever becomes VIP.
+  Blocked", which Prowlarr logs as HTTP 406). The MCP refuses
+  `[VIP]` unless `mam-stats.json` says the account is VIP and `vip_until` is ahead;
+  Chaptarr itself no longer filters it.
 - **Importing a file that's already downloaded** (e.g. a hand grab):
   `GET /api/v1/manualimport?folder=/music/books/mam` → `POST /api/v1/command
   {name: ManualImport, importMode: "copy", files: [{path, authorId, bookId,
@@ -427,7 +428,7 @@ ledger; the MCP is its only writer.
   this author"), so naming a release grabs it anyway, like its interactive
   search does, and the reply says what was overridden. That also rescues a
   `none_found`. The exception is `[VIP]`: MAM 406s those whoever asks, so a
-  named VIP release comes back `vip_only`. In `releases`, `nameable: false`
+  named VIP release comes back `vip_only` (while the account isn't VIP). In `releases`, `nameable: false`
   means exactly VIP. `grabbable` is the other question, "does this pass our
   gate", and is false on every release in a `none_found` reply. Several can be
   `grabbable` in a `choose` reply; `best_pick` names the one it is about.
