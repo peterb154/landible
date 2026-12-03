@@ -41,8 +41,8 @@ STATS_FILE = os.environ.get(
 
 # Top-level scalars copied as-is. Anything not listed never reaches the file.
 SCALARS = ("classname", "seedbonus", "ratio", "wedges", "vip_until", "connectable")
-# Snatch-summary buckets: {"count": n}; `unsat` also has `limit`.
 VIP_WARN_DAYS = 3
+# Snatch-summary buckets: {"count": n}; `unsat` also has `limit`.
 COUNTS = ("unsat", "leeching", "sSat", "seedUnsat", "seedHnr", "inactHnr", "inactUnsat", "inactSat")
 
 
