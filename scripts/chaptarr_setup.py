@@ -109,6 +109,13 @@ def main():
     call(CHAPTARR, ck, "PUT", "/config/mediamanagement", mm)
     print("media management: copyUsingHardlinks=true")
 
+    # No narrator in the folder: one disc without a narrator tag would land in a
+    # folder of its own, and Audiobookshelf would show a second book.
+    naming = call(CHAPTARR, ck, "GET", "/config/naming")
+    naming["standardBookFormat"] = "{Book Title}/{Book Title}{ (PartNumber:smart)}"
+    call(CHAPTARR, ck, "PUT", "/config/naming", naming)
+    print("naming: audiobook folder = book title")
+
     # Library roots, one per format. monitored=False: adding a book must never
     # pull an author's backlist. Drop any other (stale) root — but keep BOTH
     # known ones:

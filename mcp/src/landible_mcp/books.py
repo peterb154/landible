@@ -694,6 +694,30 @@ def library_mismatch(item_title: str | None, want_title: str) -> str | None:
     return f"the library lists it as {item_title!r}"
 
 
+_AUDIO = (".m4b", ".m4a", ".mp3", ".flac", ".ogg", ".opus", ".aac", ".wma")
+# Audiobookshelf reads these as parts of the book above them, not separate books.
+_DISC_FOLDER = re.compile(r"(disc|disk|cd)\s*\d+", re.IGNORECASE)
+
+
+def layout_problem(library: list[str], torrent: list[str]) -> str | None:
+    """Why an import isn't one whole book, or None. Both are file paths.
+
+    Several folders: Audiobookshelf shows each as its own book. Fewer files than
+    the torrent: same-named tracks may have collided. An empty `torrent` skips that.
+    """
+    audio = [p for p in library if p.lower().endswith(_AUDIO)]
+    if not audio:
+        return None
+    parents = [Path(p).parent for p in audio]
+    folders = {p.parent if _DISC_FOLDER.fullmatch(p.name) else p for p in parents}
+    if len(folders) > 1:
+        return f"its files are split across {len(folders)} folders, so Audiobookshelf shows it as several books"
+    want = sum(p.lower().endswith(_AUDIO) for p in torrent)
+    if len(audio) < want:
+        return f"only {len(audio)} of the torrent's {want} audio files are in the library"
+    return None
+
+
 def in_abs(title: str, author: str | None, abs_books: list[dict]) -> bool:
     """Is this book among ABS search results (slimmed with _slim_abs_item)?
 
@@ -908,6 +932,8 @@ def summarize(entry: dict, progress: dict | None) -> str:
             f" The file is right but {entry['library_mismatch']} — Audiobookshelf re-used an old"
             " entry, so fix the title there. Do NOT delete it; that removes the book."
         )
+    if entry.get("state") == "imported" and entry.get("layout_problem"):
+        text += f" But {entry['layout_problem']}: it needs a hand."
     if progress and progress.get("warnings"):
         text += " Chaptarr says: " + "; ".join(progress["warnings"])
     return text
@@ -1587,6 +1613,20 @@ async def mam_torrents(infohash: str | None = None) -> list[dict]:
     r = await _qbt_mam.get("/api/v2/torrents/info", params={"hashes": infohash} if infohash else None)
     r.raise_for_status()
     return r.json()
+
+
+async def _layout_problem(book_id: str, entry: dict) -> str | None:
+    files = await _chaptarr_call("GET", "/api/v1/bookfile", params={"bookId": book_id}) or []
+    if not files:
+        return None
+    torrent: list[dict] = []
+    if entry.get("torrent_hash"):
+        await _qbt_login()
+        r = await _qbt_mam.get("/api/v2/torrents/files", params={"hash": entry["torrent_hash"]})
+        if r.status_code != 404:   # 404: qBittorrent doesn't have it, so nothing to compare
+            r.raise_for_status()
+            torrent = r.json()
+    return layout_problem([f.get("path") or "" for f in files], [t.get("name") or "" for t in torrent])
 
 
 async def _qbt_add(data: bytes, filename: str) -> None:
@@ -2381,7 +2421,7 @@ async def _verify(book_id: str, entry: dict) -> dict:
         # `content` stays honest about the tags; the library problem is its own
         # field, so neither claim has to stand in for the other.
         return {"state": "imported", "content": verdict, "content_detail": detail,
-                "library_mismatch": mislabel}
+                "library_mismatch": mislabel, "layout_problem": await _layout_problem(book_id, entry)}
     # Only a grab id `derive` confirmed against the current history: the ledger's
     # can belong to an earlier grab once this one ages out of the window, and
     # blocklisting that release bans a file that was never the problem.
