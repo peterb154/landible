@@ -54,7 +54,7 @@ def fake(monkeypatch, tmp_path):
 
     def install(client, routes):
         if client == "_chaptarr" and routes:
-            routes = {("GET", "/api/v1/health"): [], **routes}   # indexer fine
+            routes = {("GET", "/api/v1/health"): [], ("GET", "/api/v1/bookfile"): [], **routes}   # defaults: healthy, no files
         api = FakeApi(routes)
         monkeypatch.setattr(books, client, httpx.AsyncClient(base_url="http://fake", transport=httpx.MockTransport(api.handler)))
         return api
@@ -3165,3 +3165,31 @@ def test_vip_releases_open_up_only_while_the_account_is_vip(fake):
     assert books.pick_release([vip]) == (vip, "ok")
     _stats_file(classname="VIP", vip_until="2020-01-01 00:00:00")
     assert books.pick_release([vip]) == (None, "vip_only")
+
+
+# ---- one book, one folder ----
+
+def test_layout_problem():
+    lib = "/music/books/audiobooks/A/"
+    one, split = [lib + "T/1-01.m4a", lib + "T/2-01.m4a"], [lib + "T - N/1-01.m4a", lib + "T/01.m4a"]
+    discs = [lib + "T/Disc 1/01.mp3", lib + "T/CD2/01.mp3"]
+    torrent = ["T/Disk 1/1-01.m4a", "T/Disk 2/2-01.m4a", "T/cover.jpg"]
+    assert books.layout_problem(one, torrent) is None
+    assert books.layout_problem(one, []) is None and books.layout_problem([], torrent) is None
+    assert books.layout_problem(discs, []) is None
+    assert "2 folders" in books.layout_problem(split, torrent)
+    assert "only 1 of the torrent's 2" in books.layout_problem(one[:1], torrent)
+
+
+def test_layout_reads_chaptarr_and_the_torrent(fake):
+    fake("_chaptarr", {("GET", "/api/v1/bookfile"): [{"path": "/music/books/audiobooks/A/T/01.m4a"}]})
+    qbt = {("POST", "/api/v2/auth/login"): httpx.Response(204)}
+    fake("_qbt_mam", {**qbt, ("GET", "/api/v2/torrents/files"): [{"name": "T/1/01.m4a"}, {"name": "T/2/01.m4a"}]})
+    assert "only 1" in asyncio.run(books._layout_problem("1", {"torrent_hash": "a" * 40}))
+    assert asyncio.run(books._layout_problem("1", {})) is None
+    fake("_qbt_mam", {**qbt, ("GET", "/api/v2/torrents/files"): httpx.Response(404)})
+    assert asyncio.run(books._layout_problem("1", {"torrent_hash": "a" * 40})) is None
+
+
+def test_a_layout_problem_is_in_the_summary():
+    assert "split" in books.summarize({"state": "imported", "content": "ok", "layout_problem": "its files are split"}, None)

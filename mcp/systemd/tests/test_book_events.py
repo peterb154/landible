@@ -332,3 +332,8 @@ def test_a_clean_import_still_asks_for_nothing():
     assert be.run_suspect({"9250": clean}, state, post)
     assert post.sent == []
     assert be.needs_a_look(clean) is None
+
+
+def test_a_layout_problem_needs_a_look():
+    assert be.needs_a_look({"content": "ok", "layout_problem": "split"}) == "split"
+    assert be.needs_a_look({"content": "ok", "layout_problem": None}) is None

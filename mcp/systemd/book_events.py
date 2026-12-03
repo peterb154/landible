@@ -164,7 +164,7 @@ def suspect_key(book_id: str, entry: dict) -> str:
 def needs_a_look(entry: dict) -> str | None:
     """Why a human should check this import, or None.
 
-    Two unrelated causes, one question for the user. The content check reads
+    Three unrelated causes, one question for the user. The content check reads
     the FILE's tags; `library_mismatch` is Audiobookshelf showing a correct
     file under another book's name. Either way the ask is "go and look
     at this book", so they share `book_suspect` rather than needing a second
@@ -174,6 +174,8 @@ def needs_a_look(entry: dict) -> str | None:
         return entry.get("content_detail") or "its tags don't fully match"
     if entry.get("library_mismatch"):
         return f"the file is right but {entry['library_mismatch']}"
+    if entry.get("layout_problem"):
+        return entry["layout_problem"]
     return None
 
 
