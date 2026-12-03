@@ -239,17 +239,19 @@ async def landible_book_request(
     `title` and `foreign_book_id` come from ONE landible_book_search hit. Refuses
     (`status: guard`) when too many MAM torrents haven't seeded 72 h yet;
     otherwise adds the book to Chaptarr (never the author's other books),
-    searches MAM through it and grabs the best non-VIP release.
+    searches MAM through it and grabs the best release the account can take
+    (`[VIP]` ones only while it is VIP).
 
     Returns {success, status, message, ...}. `status`: `grabbed` (downloading
     now; follow with landible_book_status), `guard`, `in_library`,
     `already_requested`, `rejected` (bad id; search again), `none_found`,
+    `search_failed` (the indexer is down: NOT the same as MAM lacking the book),
     `vip_only`, or `dramatization_only` — the only releases this account
     can TAKE are radio plays, stage adaptations or abridgements, which are never
     grabbed automatically because they are a different work from the book. This
     does not mean MAM lacks the book: an unabridged copy may well exist behind
     `[VIP]`, and the `message` says so when it does. Nothing was grabbed;
-    `releases` shows what was there, and any non-VIP one can be had by name.
+    `releases` shows what was there, and any `nameable` one can be had by name.
 
     `choose` means nothing was grabbed because the best release the account can
     take looks wrong (`concerns` says why — a dramatization, an abridgement, or
@@ -261,9 +263,9 @@ async def landible_book_request(
     taken" — several can be true at once, and in a `choose` reply several are
     while nothing was grabbed, so never relay it as "you are getting this".
     `best_pick` names the release a `choose` reply is about. `nameable` is "the user can have it by naming it", true for
-    anything that isn't `[VIP]`, including a release Chaptarr rejected
+    anything that isn't blocked as `[VIP]`, including a release Chaptarr rejected
     (`rejections` says why); that is the field to offer an override from, and
-    how to get a release after `none_found`. `nameable: false` means `[VIP]`:
+    how to get a release after `none_found`. `nameable: false` means `[VIP]` and the account isn't VIP:
     MAM refuses those for this account whoever asks, so offer them only as
     "this exists but needs VIP". Relay `message`.
     """

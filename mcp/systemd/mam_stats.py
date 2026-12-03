@@ -30,7 +30,7 @@ import json
 import os
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 MAM_URL = "https://www.myanonamouse.net/jsonLoad.php?snatch_summary"
 COOKIE_FILE = os.environ.get("MAM_COOKIE_FILE", "/etc/landible/mam_id")
@@ -41,6 +41,7 @@ STATS_FILE = os.environ.get(
 
 # Top-level scalars copied as-is. Anything not listed never reaches the file.
 SCALARS = ("classname", "seedbonus", "ratio", "wedges", "vip_until", "connectable")
+VIP_WARN_DAYS = 3
 # Snatch-summary buckets: {"count": n}; `unsat` also has `limit`.
 COUNTS = ("unsat", "leeching", "sSat", "seedUnsat", "seedHnr", "inactHnr", "inactUnsat", "inactSat")
 
@@ -63,10 +64,22 @@ def slim(raw: dict) -> dict:
     out = {k: raw.get(k) for k in SCALARS}
     out["uploaded_bytes"] = _int(raw.get("uploaded_bytes"))
     out["downloaded_bytes"] = _int(raw.get("downloaded_bytes"))
-    for k in COUNTS:
-        out[f"{k}_count"] = _int((raw.get(k) or {}).get("count"))
-    out["unsat_limit"] = _int((raw.get("unsat") or {}).get("limit"))
+    for k in COUNTS:   # None = MAM didn't send it, which is not 0
+        out[f"{k}_count"] = _bucket(raw, k, "count")
+    out["unsat_limit"] = _bucket(raw, "unsat", "limit")
     return out
+
+
+def _bucket(raw: dict, key: str, field: str) -> int | None:
+    bucket = raw.get(key)
+    if not isinstance(bucket, dict) or bucket.get(field) is None:
+        return None
+    return _int(bucket[field])
+
+
+def missing(raw: dict) -> list:
+    """Expected keys MAM didn't send. Key names only, never values."""
+    return [k for k in ("connectable", *COUNTS) if raw.get(k) is None]
 
 
 def parse(body: bytes) -> dict:
@@ -91,7 +104,8 @@ def rotated(set_cookies: list, current: str) -> str | None:
     return None
 
 
-def conditions(stats: dict | None, error: str | None, rejected: bool) -> tuple[dict, set]:
+def conditions(stats: dict | None, error: str | None, rejected: bool,
+               now: str) -> tuple[dict, set]:
     """(active conditions, conditions judged this run).
 
     A network error judges nothing; a rejection judges only `rejected`.
@@ -106,10 +120,27 @@ def conditions(stats: dict | None, error: str | None, rejected: bool) -> tuple[d
     # third-party docs. Any other value is ignored rather than guessed at.
     if stats.get("connectable") in ("no", "offline"):
         out["offline"] = "MAM sees qbittorrent-mam as not connectable (check the router port forward)"
-    hnr = stats["seedHnr_count"] + stats["inactHnr_count"]
+    hnr = (stats["seedHnr_count"] or 0) + (stats["inactHnr_count"] or 0)
     if hnr:
         out["hnr"] = f"MAM counts {hnr} hit & run(s): seed them back to 72 h"
-    return out, {"rejected", "offline", "hnr"}
+    if vip_ending(stats.get("vip_until"), now):
+        out["vip"] = f"MAM VIP ends {stats['vip_until']} UTC: renew it in the bonus store"
+    judged = {"rejected", "offline", "hnr", "vip"}
+    # MAM didn't send it: unknown isn't fine, so an active alert stays.
+    if stats["seedHnr_count"] is None or stats["inactHnr_count"] is None:
+        judged.discard("hnr")
+    if stats.get("connectable") is None:
+        judged.discard("offline")
+    return out, judged | set(out)
+
+
+def vip_ending(until: str | None, now: str) -> bool:
+    """Within VIP_WARN_DAYS of the end, and not yet past it."""
+    try:
+        left = datetime.fromisoformat(until).replace(tzinfo=timezone.utc) - datetime.fromisoformat(now)
+    except (TypeError, ValueError):   # None, or a placeholder date
+        return False
+    return timedelta(0) < left <= timedelta(days=VIP_WARN_DAYS)
 
 
 def event(message: str) -> dict:
@@ -125,7 +156,7 @@ def run(stats: dict | None, error: str | None, rejected: bool, prev: dict | None
     """
     prev = prev or {}
     alerts = dict(prev.get("alerts") or {})
-    active, judged = conditions(stats, error, rejected)
+    active, judged = conditions(stats, error, rejected, now)
     for key in judged - set(active):
         alerts.pop(key, None)
     ok = True
@@ -217,6 +248,8 @@ def main() -> None:
     try:
         raw, set_cookies = fetch(cookie)
         stats = slim(raw)
+        if missing(raw):
+            print(f"[mam-stats] MAM sent no {', '.join(missing(raw))}; keys: {', '.join(sorted(raw))}")
         new = rotated(set_cookies, cookie)
         if new:
             _write(COOKIE_FILE, new + "\n", 0o600)

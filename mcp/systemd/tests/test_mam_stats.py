@@ -99,7 +99,7 @@ def test_network_error_records_but_does_not_alert_or_clear():
 
 def test_connectable_values():
     for value, alerts in (("yes", False), ("no", True), ("offline", True), (None, False)):
-        active, _ = ms.conditions(ms.slim({**RAW, "connectable": value}), None, False)
+        active, _ = ms.conditions(ms.slim({**RAW, "connectable": value}), None, False, NOW)
         assert ("offline" in active) is alerts, value
 
 
@@ -185,3 +185,28 @@ def test_a_real_delivery_and_an_older_shim_are_both_fine(monkeypatch):
     _post_with(monkeypatch, ms, '{"status":"relayed","targets":1,"deliveries":[{"ok":true}]}')
     _post_with(monkeypatch, ms, "")            # older shim: empty body
     _post_with(monkeypatch, ms, '{"status":"ok"}')   # older shim: no `targets`
+
+
+def test_a_bucket_mam_did_not_send_is_none_not_zero():
+    raw = {k: v for k, v in RAW.items() if k != "unsat"}
+    s = ms.slim(raw)
+    assert s["unsat_count"] is None and s["unsat_limit"] is None
+    assert s["seedHnr_count"] == 0
+    assert ms.missing(raw) == ["unsat"] and ms.missing(RAW) == []
+    _ok(raw={"username": "x"})   # nothing at all must not crash the alerts
+
+
+@pytest.mark.parametrize("until,alerts", [
+    ("2026-09-22 12:00:00", True), ("2026-09-30 12:00:00", False),
+    ("2026-09-19 12:00:00", False), ("0000-00-00 00:00:00", False), (None, False),
+])
+def test_vip_expiry_warning(until, alerts):
+    state, _ = _ok(raw={**RAW, "vip_until": until})
+    assert ("vip" in state["alerts"]) is alerts
+
+
+def test_unknown_values_keep_active_alerts():
+    state, _ = _ok(raw={**RAW, "connectable": "no", "seedHnr": {"count": 1}})
+    raw = {k: v for k, v in RAW.items() if k not in ("connectable", "seedHnr", "inactHnr")}
+    state, _ = _ok(raw=raw, prev=state)
+    assert set(state["alerts"]) == {"offline", "hnr"}
