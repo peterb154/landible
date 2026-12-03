@@ -210,3 +210,10 @@ def test_unknown_values_keep_active_alerts():
     raw = {k: v for k, v in RAW.items() if k not in ("connectable", "seedHnr", "inactHnr")}
     state, _ = _ok(raw=raw, prev=state)
     assert set(state["alerts"]) == {"offline", "hnr"}
+
+
+def test_buckets_nested_under_snatch_summary():
+    raw = {k: v for k, v in RAW.items() if k not in ms.COUNTS}
+    raw["snatch_summary"] = {k: RAW[k] for k in ms.COUNTS}
+    assert ms.slim(raw) == ms.slim(RAW) and ms.missing(raw) == []
+    ms.slim({**raw, "snatch_summary": None})

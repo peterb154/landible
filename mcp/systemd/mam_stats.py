@@ -59,8 +59,15 @@ def _int(v) -> int:
         return 0
 
 
+def flat(raw: dict) -> dict:
+    """MAM nests the buckets under `snatch_summary` (they used to be top-level)."""
+    nested = raw.get("snatch_summary")
+    return {**raw, **nested} if isinstance(nested, dict) else raw
+
+
 def slim(raw: dict) -> dict:
     """The allow-listed stats from a jsonLoad.php body."""
+    raw = flat(raw)
     out = {k: raw.get(k) for k in SCALARS}
     out["uploaded_bytes"] = _int(raw.get("uploaded_bytes"))
     out["downloaded_bytes"] = _int(raw.get("downloaded_bytes"))
@@ -79,6 +86,7 @@ def _bucket(raw: dict, key: str, field: str) -> int | None:
 
 def missing(raw: dict) -> list:
     """Expected keys MAM didn't send. Key names only, never values."""
+    raw = flat(raw)
     return [k for k in ("connectable", *COUNTS) if raw.get(k) is None]
 
 
@@ -249,7 +257,7 @@ def main() -> None:
         raw, set_cookies = fetch(cookie)
         stats = slim(raw)
         if missing(raw):
-            print(f"[mam-stats] MAM sent no {', '.join(missing(raw))}; keys: {', '.join(sorted(raw))}")
+            print(f"[mam-stats] MAM sent no {', '.join(missing(raw))}; keys: {', '.join(sorted(flat(raw)))}")
         new = rotated(set_cookies, cookie)
         if new:
             _write(COOKIE_FILE, new + "\n", 0o600)
