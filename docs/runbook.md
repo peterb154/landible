@@ -59,7 +59,9 @@ Units: `landible-book-events`, `landible-book-digest`, `landible-mam-health`,
 
 ## Audiobookshelf (ABS)
 
-- **URL:** `https://<books-host>` (LAN or home VPN), direct `http://<container-ip>:13378`
+- **URL:** `https://<books-host>` (LAN or home VPN, or public with
+  [OpenID Connect login](#optional-openid-connect-login)), direct
+  `http://<container-ip>:13378`
 - **Image:** `ghcr.io/advplyr/audiobookshelf`, pinned in `compose/docker-compose.yml`
 - **Runs as:** `${PUID}:${PGID}`
 - **Volumes:**
@@ -96,6 +98,66 @@ Then in the web UI:
 The compose binds use `create_host_path: false`: if a dir is missing, the
 deploy fails with "bind source path does not exist" instead of starting a
 container that can't write. Run the `mkdir`/`chown` and redeploy.
+
+### Optional: OpenID Connect login
+
+Puts an external identity provider (with MFA or an email code) in front of ABS
+logins, for users who reach ABS from outside the house. ABS does the OIDC flow
+itself, so native apps work too. Nothing changes in compose or `.env`: it's
+all ABS settings. Use ABS > 2.26.3: older versions have an OIDC redirect
+flaw (CVE-2025-57800). See the
+[ABS OIDC docs](https://docs.audiobookshelf.org/docs/documentation/server-management/oidc-authentication).
+
+**At the provider**, create an OIDC client (confidential, PKCE allowed,
+scopes `openid email profile`) with these redirect URIs:
+
+- `https://<books-host>/auth/openid/callback` (web)
+- `https://<books-host>/auth/openid/mobile-redirect` (apps)
+
+**Before the first login**, give every ABS user the email they'll log in with
+(Settings → Users). ABS matches the login to the existing user by email (case
+doesn't matter), then links it by the provider's `sub`. That keeps the user's
+progress. With auto-register off, an unknown email just gets "Unauthorized".
+A provider that sends `email_verified: false` is refused too.
+
+**In ABS**, Settings → Authentication:
+
+1. Keep **Password Authentication** on. It's the break-glass login if the
+   provider is down.
+2. Turn on **OpenID Connect**, paste the issuer URL, click **Auto-populate**,
+   then fill in client ID and secret.
+3. Allowed Mobile Redirect URIs: keep `audiobookshelf://oauth` (official app),
+   add `soundleaf://oauth` (exact, no spaces).
+4. Match existing users by **email**. Auto-register **off**. Auto-launch off
+   (if you turn it on, `/login?autoLaunch=0` still shows the password form).
+5. Save, then `docker restart audiobookshelf`. `GET /status` should show
+   `"authMethods":["local","openid"]`.
+
+Things to know:
+
+- **Password login is all or nothing.** It's one server-wide setting, not per
+  user or role. Keeping a break-glass admin password means password login
+  stays on for everyone, so ABS's login rate limiter still matters. It covers
+  `POST /login`, the token refresh and the `/auth/openid*` routes, keyed by
+  client IP via the `request-ip` package, which reads `X-Client-IP` before
+  `X-Forwarded-For`. The reverse proxy must set `X-Client-IP` to the real
+  client IP, overwriting whatever the client sent. Setting `X-Forwarded-For`
+  alone isn't enough: a client could send its own `X-Client-IP` and dodge the
+  limit, and without either header every user shares one limit. With password
+  login off and the provider down, nobody can log in without editing the
+  database.
+- **Setting this through the API** (`PATCH /api/auth-settings`) instead of the
+  UI leaves `authOpenIDSubfolderForRedirectURLs` unset, and ABS sends the
+  provider `https://<books-host>/undefined/auth/openid/callback`. Set it to
+  `""` (or to the subfolder your redirect URIs use). The UI sets it for you.
+- **Don't put a login page in front of ABS** (an access proxy, forward auth).
+  The apps get that page back instead of the API and can't sign in. The
+  provider belongs in the OIDC flow, not in front of the server.
+- **Group claim** (optional): if set, a login without the claim is refused,
+  and `admin`/`user`/`guest` in it sets the user's type. The root user can't
+  be downgraded: a root login without `admin` is refused.
+
+Verified (ABS 2.36.1): web login, and SoundLeaf on the LAN and off-LAN.
 
 ### Ebooks library + Send to Kindle
 
@@ -776,8 +838,11 @@ usually full). SoundLeaf is free for everything needed (offline downloads,
 CarPlay); the optional one-time purchase is only themes.
 
 1. App Store → install **SoundLeaf**.
-2. Server `https://<books-host>`. Off home Wi-Fi, turn the home VPN on first.
-3. Sign in with your own ABS user.
+2. Server `https://<books-host>`. Off home Wi-Fi, turn the home VPN on first,
+   unless ABS is reachable from outside with
+   [OpenID Connect login](#optional-openid-connect-login) on.
+3. Sign in with your own ABS user, or with the OpenID button if
+   [OpenID Connect login](#optional-openid-connect-login) is on.
 4. Open a book → tap the download icon.
 
 Verified: login over the VPN, download, playback of the downloaded book. Not
