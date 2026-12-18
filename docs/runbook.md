@@ -59,7 +59,9 @@ Units: `landible-book-events`, `landible-book-digest`, `landible-mam-health`,
 
 ## Audiobookshelf (ABS)
 
-- **URL:** `https://<books-host>` (LAN or home VPN), direct `http://<container-ip>:13378`
+- **URL:** `https://<books-host>` (LAN or home VPN, or public with
+  [OpenID Connect login](#optional-openid-connect-login)), direct
+  `http://<container-ip>:13378`
 - **Image:** `ghcr.io/advplyr/audiobookshelf`, pinned in `compose/docker-compose.yml`
 - **Runs as:** `${PUID}:${PGID}`
 - **Volumes:**
@@ -102,7 +104,8 @@ container that can't write. Run the `mkdir`/`chown` and redeploy.
 Puts an external identity provider (with MFA or an email code) in front of ABS
 logins, for users who reach ABS from outside the house. ABS does the OIDC flow
 itself, so native apps work too. Nothing changes in compose or `.env`: it's
-all ABS settings. Needs ABS > 2.26.3 (CVE-2025-57800). See the
+all ABS settings. Use ABS > 2.26.3: older versions have an OIDC redirect
+flaw (CVE-2025-57800). See the
 [ABS OIDC docs](https://docs.audiobookshelf.org/docs/documentation/server-management/oidc-authentication).
 
 **At the provider**, create an OIDC client (confidential, PKCE allowed,
@@ -115,6 +118,7 @@ scopes `openid email profile`) with these redirect URIs:
 (Settings → Users). ABS matches the login to the existing user by email (case
 doesn't matter), then links it by the provider's `sub`. That keeps the user's
 progress. With auto-register off, an unknown email just gets "Unauthorized".
+A provider that sends `email_verified: false` is refused too.
 
 **In ABS**, Settings → Authentication:
 
@@ -135,10 +139,11 @@ Things to know:
   user or role. Keeping a break-glass admin password means password login
   stays on for everyone, so ABS's login rate limiter still matters. It covers
   `POST /login`, the token refresh and the `/auth/openid*` routes, keyed by
-  client IP (the `request-ip` package, which trusts headers like
-  `X-Client-IP`). The reverse proxy must set that header to the real client
-  IP, overwriting whatever the client sent: otherwise every user shares one
-  limit, or a client picks its own IP and dodges the limit. With password
+  client IP via the `request-ip` package, which reads `X-Client-IP` before
+  `X-Forwarded-For`. The reverse proxy must set `X-Client-IP` to the real
+  client IP, overwriting whatever the client sent. Setting `X-Forwarded-For`
+  alone isn't enough: a client could send its own `X-Client-IP` and dodge the
+  limit, and without either header every user shares one limit. With password
   login off and the provider down, nobody can log in without editing the
   database.
 - **Setting this through the API** (`PATCH /api/auth-settings`) instead of the
@@ -833,7 +838,9 @@ usually full). SoundLeaf is free for everything needed (offline downloads,
 CarPlay); the optional one-time purchase is only themes.
 
 1. App Store → install **SoundLeaf**.
-2. Server `https://<books-host>`. Off home Wi-Fi, turn the home VPN on first.
+2. Server `https://<books-host>`. Off home Wi-Fi, turn the home VPN on first,
+   unless ABS is reachable from outside with
+   [OpenID Connect login](#optional-openid-connect-login) on.
 3. Sign in with your own ABS user, or with the OpenID button if
    [OpenID Connect login](#optional-openid-connect-login) is on.
 4. Open a book → tap the download icon.
