@@ -679,6 +679,16 @@ in `systemctl --failed`; the host's base config (outside this repo) sweeps
 failed units and alerts on them, and adds an `OnFailure=` alert to
 `landible-autodeploy.service`.
 
+`landible-unit-health` used to do the sweep here. `install-units.sh` only adds
+units, so on a host that still has it:
+
+```bash
+systemctl disable --now landible-unit-health.timer
+rm /etc/systemd/system/landible-unit-health.{service,timer}
+systemctl daemon-reload
+rm -f /opt/landible/mcp/systemd/unit-health-state.json
+```
+
 ### MAM health alerts
 
 `landible-mam-health.timer` (every 5 min, `mcp/systemd/mam_health.py`) reads
