@@ -62,7 +62,6 @@ change, run `scripts/install-units.sh` on the host.
 | `book_suspect` | `landible.book_suspect` |
 | `mam_health` | `landible.mam_health` |
 | `book_digest` | `landible.book_digest` |
-| `unit_failed` | `landible.unit_failed` |
 
 The relayed body is `{event, data: {title, author, source, message}, timestamp}`.
 Unknown events get 200 `ignored`. The relay returns 502 only when every

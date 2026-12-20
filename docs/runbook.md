@@ -54,7 +54,7 @@ systemctl daemon-reload && systemctl enable --now landible-<name>.timer
 ```
 
 Units: `landible-book-events`, `landible-book-digest`, `landible-mam-health`,
-`landible-mam-stats`, `landible-unit-health` (timers), plus `landible-mcp` and
+`landible-mam-stats` (timers), plus `landible-mcp` and
 `landible-deploy` (services).
 
 ## Audiobookshelf (ABS)
@@ -609,7 +609,6 @@ Events go through the deploy shim's webhook fan-out (`POST /api/events/books`,
 | `landible.book_suspect` | the content check flagged the imported file `suspect` | `title`, `author`, `source`, `message` (tags found) |
 | `landible.mam_health` | the MAM account is at risk (MAM health, MAM stats below) | `title` (torrent, `qbittorrent-mam` or `MAM account`), `source`, `message` |
 | `landible.book_digest` | Sunday 09:00, the weekly digest | `title`, `source` (`digest`), `message` (4 lines) |
-| `landible.unit_failed` | a systemd unit in the container is failed | `title` (unit), `source` (`systemd`), `message` (last journal lines) |
 
 "Ready" means ABS has it, so a book is announced once, when playable. A
 content-check `mismatch` marks the grab failed, so it also sends `book_failed`.
@@ -675,26 +674,10 @@ nothing about content; read it from `landible_book_status`.
 
 ### Failed-unit alerts
 
-`landible-unit-health.timer` (every 15 min, `mcp/systemd/unit_health.py`)
-sweeps `systemctl --failed` and pushes `unit_failed` for each newly failed
-unit, with the last few journal lines as the message.
-
-Several timers deliberately fail their unit so a problem shows in `systemctl
---failed`; this makes sure someone actually hears about it. **A sweep, not
-`OnFailure=` per unit:** it catches everything in the container, including
-units nobody thought to annotate and units added later, at the cost of up to
-one interval of delay.
-
-Deduped by `failed_seen` in `unit-health-state.json`: a unit that stays failed
-alerts once; one that recovers drops out so its next failure alerts again.
-
-```bash
-journalctl -u landible-unit-health -n 20
-```
-
-**Known and accepted:** alerts go through the shim, so a shim outage can't
-report itself, and this unit failing reports nothing. It is a backstop for the
-other units, not for itself.
+Not done here. Several timers deliberately fail their unit so a problem shows
+in `systemctl --failed`; the host's base config (outside this repo) sweeps
+failed units and alerts on them, and adds an `OnFailure=` alert to
+`landible-autodeploy.service`.
 
 ### MAM health alerts
 

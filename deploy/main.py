@@ -281,7 +281,7 @@ def deploy(request: Request) -> JSONResponse:
 #
 # Relay stack events ("a book is ready", "the MAM account is at risk") to
 # operator-configured HTTP targets. The source is the pollers in mcp/systemd
-# (book_events, mam_health, mam_stats, digest, unit_health), which POST one
+# (book_events, mam_health, mam_stats, digest), which POST one
 # already-deduped event each to /api/events/books.
 # Targets live in the gitignored deploy/state/webhooks.json; these endpoints are
 # the only writer because landible-mcp has no access to this host's filesystem.
@@ -488,7 +488,6 @@ _BOOK_EVENT_MAP = {
     "book_suspect": "landible.book_suspect",  # the imported file may not be the book asked for
     "mam_health": "landible.mam_health",      # landible-mam-health/-mam-stats timers: MAM account at risk
     "book_digest": "landible.book_digest",    # landible-book-digest timer: the weekly summary
-    "unit_failed": "landible.unit_failed",    # landible-unit-health timer: a systemd unit is failed
 }
 _BOOK_EVENT_FIELDS = ("title", "author", "source", "message")
 
