@@ -137,8 +137,7 @@ async def landible_webhook_set(
     `url` is any endpoint accepting an HTTP POST (e.g. an HA webhook
     https://ha.local/api/webhook/<id>). `events` is the list this target wants —
     any of "landible.book_ready", "landible.book_failed", "landible.book_stuck",
-    "landible.book_suspect", "landible.mam_health", "landible.book_digest"
-    and "landible.unit_failed" (a systemd unit on the host has failed).
+    "landible.book_suspect", "landible.mam_health" and "landible.book_digest".
     `headers` carries auth the target needs (e.g. {"Authorization": "Bearer .."}).
     `enabled=False` keeps the config but stops delivery.
 

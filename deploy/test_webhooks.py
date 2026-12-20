@@ -269,13 +269,6 @@ def test_events_books_502_only_when_every_target_failed(monkeypatch):
         assert asyncio.run(main.events_books(req)).status_code == code
 
 
-def test_events_books_relays_unit_failed(monkeypatch):
-    captured = _stub_fanout(monkeypatch)
-    payload = {"event": "unit_failed", "title": "x.service", "source": "systemd", "message": "boom"}
-    asyncio.run(main.events_books(_FakeRequest(payload)))
-    assert [e for e, _ in captured] == ["landible.unit_failed"]
-
-
 def test_book_event_map_is_all_landible():
     assert main._BOOK_EVENT_MAP
     assert all(v == f"landible.{k}" for k, v in main._BOOK_EVENT_MAP.items())
