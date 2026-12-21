@@ -12,6 +12,8 @@ EnvironmentFile=/opt/landible/mcp/.env
 ExecStart=/root/.local/bin/uv run --frozen python -m landible_mcp
 Restart=on-failure
 RestartSec=5
+# uv run exits 143 on SIGTERM: a deliberate restart is not a failure.
+SuccessExitStatus=143
 
 [Install]
 WantedBy=multi-user.target

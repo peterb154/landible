@@ -10,6 +10,8 @@ EnvironmentFile=/opt/landible/deploy/.env
 ExecStart=/root/.local/bin/uv run --frozen uvicorn main:app --host 0.0.0.0 --port 8090
 Restart=on-failure
 RestartSec=5
+# uv run exits 143 on SIGTERM: a deliberate restart is not a failure.
+SuccessExitStatus=143
 
 [Install]
 WantedBy=multi-user.target
